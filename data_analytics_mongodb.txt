@@ -1,0 +1,63 @@
+db = db.getSiblingDB("praxadon_repair_buddy");
+
+// 1. Which customers live in Saginaw or Bay City?
+db.customers.find(
+    { city: { $in: ["Saginaw", "Bay City"] } },
+    { _id: 0, customer_id: 1, first_name: 1, last_name: 1, city: 1 }
+).sort({ city: 1, customer_id: 1 });
+
+// 2. Which unfinished repair tickets were due before December 11, 2026?
+db.repair_tickets.find(
+    { completed_at: null, estimated_completion_at: { $lt: ISODate("2026-12-11T00:00:00Z") } },
+    { _id: 0, ticket_id: 1, status: 1, estimated_completion_at: 1 }
+).sort({ estimated_completion_at: 1, ticket_id: 1 });
+
+// 3. Which employees are active technicians?
+db.employees.find(
+    { job_title: "Technician", is_active: 1 },
+    { _id: 0, employee_id: 1, first_name: 1, last_name: 1 }
+).sort({ employee_id: 1 });
+
+// 4. Which devices belong to customer 2?
+db.devices.find(
+    { customer_id: 2 },
+    { _id: 0, device_id: 1, device_type: 1, brand: 1, model: 1 }
+).sort({ device_id: 1 });
+
+// 5. Which five inventory items have the highest retail prices?
+db.inventory_items.find(
+    {},
+    { _id: 0, inventory_item_id: 1, item_name: 1, retail_price: 1 }
+).sort({ retail_price: -1, inventory_item_id: 1 }).limit(5);
+
+// 6. Which inventory items have fewer than five units in stock, and who supplies them?
+db.inventory_items.find(
+    { stock_quantity: { $lt: 5 } },
+    { _id: 0, inventory_item_id: 1, item_name: 1, stock_quantity: 1, supplier_name: 1 }
+).sort({ stock_quantity: 1, inventory_item_id: 1 });
+
+// 7. Which completed repairs are unpaid, and what is the labor charge for each?
+db.repair_tickets.find(
+    { status: "Completed", is_paid: 0 },
+    { _id: 0, ticket_id: 1, labor_charge: 1 }
+).sort({ ticket_id: 1 });
+
+// 8. What is the average labor charge for each repair status?
+db.repair_tickets.aggregate([
+    { $group: { _id: "$status", average_labor_charge: { $avg: "$labor_charge" } } },
+    { $sort: { _id: 1 } }
+]);
+
+// 9. Which devices have no photos on file?
+db.devices.find(
+    { images: { $size: 0 } },
+    { _id: 0, device_id: 1, brand: 1, model: 1 }
+).sort({ device_id: 1 });
+
+// 10. How many repair tickets were opened in December 2026?
+db.repair_tickets.countDocuments({
+    opened_at: {
+        $gte: ISODate("2026-12-01T00:00:00Z"),
+        $lt: ISODate("2027-01-01T00:00:00Z")
+    }
+});

@@ -1,0 +1,46 @@
+{% macro status_pill(value) -%}
+  {% set tone = {'Completed': 'green', 'In Progress': 'blue', 'Waiting for Parts': 'amber', 'Open': 'clay', 'Cancelled': 'muted'}.get(value, 'muted') %}
+  <span class="pill pill-{{ tone }}">{{ value }}</span>
+{%- endmacro %}
+
+{% macro paid_pill(value) -%}
+  <span class="pill pill-{{ 'green' if value else 'amber' }}">{{ 'Paid' if value else 'Unpaid' }}</span>
+{%- endmacro %}
+
+{% macro cell(value, key) -%}
+  {% if value is none or value is undefined or value == '' -%}
+    <span class="muted">—</span>
+  {%- elif key == 'status' -%}
+    {{ status_pill(value) }}
+  {%- elif key == 'is_paid' and value in [0, 1] -%}
+    {{ paid_pill(value) }}
+  {%- elif key == 'is_active' and value in [0, 1] -%}
+    <span class="pill pill-{{ 'green' if value else 'muted' }}">{{ 'Active' if value else 'Inactive' }}</span>
+  {%- elif key in ['retail_price', 'labor_charge', 'average_labor_charge', 'unit_price', 'line_total', 'total', 'avg_labor_charge'] and value is number -%}
+    <span class="tabular">{{ money(value) }}</span>
+  {%- elif value.strftime is defined -%}
+    <span class="nowrap">{{ value.strftime('%b %d, %Y · %I:%M %p') if value.hour is defined else value.strftime('%b %d, %Y') }}</span>
+  {%- else -%}
+    {{ value }}
+  {%- endif %}
+{%- endmacro %}
+
+{% macro data_table(columns, rows, resource=none, empty_text='No records found.') -%}
+  {% if rows %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable records">
+    <table class="data-table">
+      <thead><tr>{% for key, label in columns %}<th scope="col">{{ label }}</th>{% endfor %}{% if resource %}<th scope="col"><span class="sr-only">View</span></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            {% for key, label in columns %}
+              <td>{% if loop.first and row._url %}<a class="table-link" href="{{ row._url }}">{{ cell(row[key], key) }}</a>{% else %}{{ cell(row[key], key) }}{% endif %}</td>
+            {% endfor %}
+            {% if resource %}<td class="table-action"><a class="button button-small button-secondary" href="{{ url_for('detail', resource=resource, record_id=row._id) }}" aria-label="View {{ resource }} record {{ row._id }}">View <span aria-hidden="true">↗</span></a></td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="empty-state">{{ empty_text }}</p>{% endif %}
+{%- endmacro %}

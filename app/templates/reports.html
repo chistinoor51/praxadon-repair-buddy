@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import data_table with context %}
+{% block content %}
+<section class="page-head">
+  <div><h1>Live reports</h1><p>Results from the shop database at the time you open this page.</p></div>
+</section>
+<nav class="report-nav" aria-label="Jump to a report">
+  {% for report in reports %}<a href="#report-{{ report.key }}">{{ report.title }} <span aria-hidden="true">↓</span></a>{% endfor %}
+</nav>
+<div class="report-list">
+  {% for report in reports %}
+  <section class="panel report" id="report-{{ report.key }}" aria-labelledby="heading-{{ report.key }}">
+    <div class="panel-head report-head">
+      <div><h2 id="heading-{{ report.key }}">{{ report.title }}</h2>{% if report.description %}<p>{{ report.description }}</p>{% endif %}</div>
+      <span class="record-count">{{ report.rows|length }} {{ 'result' if report.rows|length == 1 else 'results' }}</span>
+    </div>
+    {{ data_table(report.columns, report.rows, empty_text='No records match this report.') }}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

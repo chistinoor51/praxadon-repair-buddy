@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import status_pill with context %}
+{% block content %}
+<section class="hero" aria-labelledby="overview-heading">
+  <div class="hero-copy">
+    <h1 id="overview-heading">Repair shop overview</h1>
+    <p>Follow the repair queue and check which parts are running low.</p>
+    <div class="hero-actions">
+      <a class="button button-primary" href="{{ url_for('collection', resource='tickets') }}">View repair tickets <span aria-hidden="true">↗</span></a>
+      <a class="button button-hero" href="{{ url_for('reports') }}">Live reports</a>
+    </div>
+  </div>
+</section>
+
+<section class="metrics" aria-label="Shop totals">
+  {% for item in metrics %}
+  <article class="metric">
+    <span class="metric-label">{{ item.label }}</span>
+    <strong>{{ item.value }}</strong>
+    {% if item.note %}<span class="metric-note">{{ item.note }}</span>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+<div class="dashboard-columns">
+  <section class="panel" aria-labelledby="queue-heading">
+    <div class="panel-head">
+      <h2 id="queue-heading">Recent tickets</h2>
+      <a class="text-link" href="{{ url_for('collection', resource='tickets') }}">All tickets <span aria-hidden="true">↗</span></a>
+    </div>
+    {% if latest_tickets %}
+    <div class="queue">
+      {% for ticket in latest_tickets %}
+      <a class="queue-row" href="{{ url_for('detail', resource='tickets', record_id=ticket.ticket_id) }}">
+        <span class="queue-id">#{{ ticket.ticket_id }}</span>
+        <span class="queue-primary"><strong>{{ ticket.customer_name }}</strong><span>{{ ticket.device_name }}</span></span>
+        {{ status_pill(ticket.status) }}
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}<p class="empty-state">No repairs in the queue.</p>{% endif %}
+  </section>
+  <section class="panel" aria-labelledby="stock-heading">
+    <div class="panel-head">
+      <h2 id="stock-heading">Low stock</h2>
+      <a class="text-link" href="{{ url_for('collection', resource='inventory') }}">Inventory <span aria-hidden="true">↗</span></a>
+    </div>
+    {% if low_stock %}
+    <div class="queue">
+      {% for item in low_stock %}
+      <a class="queue-row inventory-row" href="{{ url_for('detail', resource='inventory', record_id=item.inventory_item_id) }}">
+        <span class="queue-primary"><strong>{{ item.item_name }}</strong><span>{{ item.supplier_name or item.sku }}</span></span>
+        <span class="count {% if not item.stock_quantity %}out{% endif %}">{{ item.stock_quantity }}<span class="sr-only"> in stock</span></span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}<p class="empty-state">All parts have at least five units in stock.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

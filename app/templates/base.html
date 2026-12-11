@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#193b32">
+  <title>{% if title %}{{ title }} · {% endif %}Repair Buddy</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+{% set current_path = request.path %}
+{% set signed_in = staff|default(false) %}
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{ url_for('dashboard') }}" aria-label="Praxadon Repair Buddy overview">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="brand-text"><span class="brand-owner">Praxadon</span><strong>Repair Buddy</strong></span>
+      </a>
+      <nav class="nav" aria-label="Main navigation">
+        {% for href, label in [(url_for('dashboard'), 'Overview'), (url_for('collection', resource='tickets'), 'Tickets'), (url_for('collection', resource='customers'), 'Customers'), (url_for('collection', resource='devices'), 'Devices'), (url_for('collection', resource='inventory'), 'Inventory'), (url_for('collection', resource='employees'), 'Team'), (url_for('reports'), 'Reports')] %}
+          {% set selected = current_path == href or href != '/' and current_path.startswith(href + '/') %}
+          <a href="{{ href }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="sidebar-bottom">
+        {% if signed_in %}
+          <form action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="sidebar-account" type="submit"><span class="account-dot"></span>Staff sign out</button>
+          </form>
+        {% else %}
+          <a class="sidebar-account" href="{{ url_for('login') }}"><span class="account-dot"></span>Staff sign in</a>
+        {% endif %}
+        <p>Database course project<br>Saginaw, Michigan</p>
+      </div>
+    </aside>
+    <main id="main-content" class="main">
+      <header class="topbar">
+        <span class="workspace-name">Praxadon repair shop</span>
+        {% if signed_in %}<span class="mode mode-staff"><span></span>Staff access</span>{% else %}<span class="mode"><span></span>Read-only demo</span>{% endif %}
+      </header>
+      <div class="content">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}<div class="flash-stack" aria-live="polite">
+            {% for category, message in messages %}<div class="flash flash-{{ category }}" role="status">{{ message }}</div>{% endfor %}
+          </div>{% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+      </div>
+    </main>
+  </div>
+</body>
+</html>

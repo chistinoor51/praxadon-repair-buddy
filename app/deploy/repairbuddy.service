@@ -1,0 +1,23 @@
+[Unit]
+Description=Praxadon Repair Buddy
+After=network-online.target mariadb.service
+Wants=network-online.target
+Requires=mariadb.service
+
+[Service]
+Type=simple
+User=repairbuddy
+Group=repairbuddy
+WorkingDirectory=/opt/repairbuddy/app
+EnvironmentFile=/etc/repairbuddy/repairbuddy.env
+ExecStart=/opt/repairbuddy/venv/bin/gunicorn --workers 2 --threads 2 --bind 127.0.0.1:8000 --access-logfile - app:app
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

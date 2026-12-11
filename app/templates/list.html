@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import data_table with context %}
+{% set singular = {'tickets':'ticket','customers':'customer','devices':'device','inventory':'inventory item','employees':'employee'}.get(resource, 'record') %}
+{% block content %}
+<section class="page-head">
+  <div><h1>{{ title }}</h1>{% if description %}<p>{{ description }}</p>{% endif %}</div>
+  {% if staff %}<a class="button button-primary" href="{{ url_for('create', resource=resource) }}">Add {{ singular }} <span aria-hidden="true">+</span></a>{% endif %}
+</section>
+<section class="panel records-panel" aria-label="{{ title }} records">
+  <div class="records-toolbar">
+    <form class="search-form" method="get" action="{{ url_for('collection', resource=resource) }}">
+      <label class="sr-only" for="record-search">Search {{ title|lower }}</label>
+      <input id="record-search" name="q" type="search" value="{{ query }}" placeholder="Search {{ title|lower }}">
+      <button class="button button-secondary" type="submit">Search</button>
+      {% if query %}<a class="text-link clear-search" href="{{ url_for('collection', resource=resource) }}">Clear</a>{% endif %}
+    </form>
+    <span class="record-count">{{ rows|length }} {{ 'record' if rows|length == 1 else 'records' }}</span>
+  </div>
+  {{ data_table(columns, rows, resource, 'No matching records.' if query else 'No records have been added.') }}
+  {% if page > 1 or has_more %}
+  <nav class="pagination" aria-label="Record pages">
+    {% if page > 1 %}<a class="button button-small button-secondary" href="{{ url_for('collection', resource=resource, q=query, page=page-1) }}">Previous</a>{% endif %}
+    <span class="record-count">Page {{ page }}</span>
+    {% if has_more %}<a class="button button-small button-secondary" href="{{ url_for('collection', resource=resource, q=query, page=page+1) }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

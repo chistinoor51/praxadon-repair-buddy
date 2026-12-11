@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block content %}
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('collection', resource=resource) }}">{{ resources[resource] }}</a>
+    {% if record_id %}<span aria-hidden="true">/</span><a href="{{ url_for('detail', resource=resource, record_id=record_id) }}">Record {{ record_id }}</a>{% endif %}
+  </nav>
+  <section class="page-head">
+    <div><h1>{{ title }}</h1>{% if description %}<p>{{ description }}</p>{% endif %}</div>
+  </section>
+  <section class="panel form-panel">
+    {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+    <form action="{{ request.path }}" method="post" class="entry-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid">
+        {% for field in fields %}
+        <div class="field{% if field.type == 'textarea' %} field-wide{% endif %}{% if field.type == 'checkbox' %} checkbox-field{% endif %}">
+          {% if field.type == 'checkbox' %}
+            <input id="field-{{ field.name }}" type="checkbox" name="{{ field.name }}" value="1"{% if field.value in [true, 1, '1', 'on'] %} checked{% endif %}>
+            <label for="field-{{ field.name }}">{{ field.label }}</label>
+          {% else %}
+            <label for="field-{{ field.name }}">{{ field.label }}{% if field.required %}<span class="required" aria-hidden="true"> *</span>{% endif %}</label>
+            {% if field.type == 'select' %}
+              <select id="field-{{ field.name }}" name="{{ field.name }}"{% if field.required %} required{% endif %}>
+                {% for value, label in field.choices %}<option value="{{ value }}"{% if (field.value if field.value is not none else '')|string == (value if value is not none else '')|string %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+            {% elif field.type == 'textarea' %}
+              <textarea id="field-{{ field.name }}" name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}{% if field.placeholder %} placeholder="{{ field.placeholder }}"{% endif %}>{{ field.value if field.value is not none else '' }}</textarea>
+            {% else %}
+              <input id="field-{{ field.name }}" name="{{ field.name }}" type="{{ 'number' if field.type == 'money' else field.type }}" value="{{ field.value if field.value is not none else '' }}"{% if field.type == 'money' %} step="0.01" min="0"{% elif field.type == 'number' %} step="1" min="0"{% endif %}{% if field.required %} required{% endif %}{% if field.placeholder %} placeholder="{{ field.placeholder }}"{% endif %}>
+            {% endif %}
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="form-actions">
+        <button class="button button-primary" type="submit">{{ 'Save changes' if record_id else 'Save record' }}</button>
+        <a class="button button-secondary" href="{{ url_for('detail', resource=resource, record_id=record_id) if record_id else url_for('collection', resource=resource) }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

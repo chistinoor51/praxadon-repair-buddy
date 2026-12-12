@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% from 'ui.html' import data_table, paid_pill, status_pill with context %}
 {% block content %}
+{% set editable = can_edit|default(staff) %}
 <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('collection', resource=resource) }}">{{ resources[resource] }}</a></nav>
 <section class="page-head">
   <div>
@@ -8,7 +9,7 @@
     <h1>{{ title }}</h1>
     {% if description %}<p>{{ description }}</p>{% endif %}
   </div>
-  {% if staff %}
+  {% if editable %}
   <div class="page-actions">
     {% if resource == 'customers' %}<a class="button button-secondary" href="{{ url_for('create', resource='devices', customer_id=record_id) }}">Add device</a>{% endif %}
     {% if resource == 'devices' %}<a class="button button-secondary" href="{{ url_for('create', resource='tickets', device_id=record_id) }}">Open repair ticket</a>{% endif %}
@@ -25,7 +26,7 @@
     {% endfor %}
     {% if ticket %}
     <div><dt>Labor charge</dt><dd class="tabular">{{ money(ticket.labor_charge) }}</dd></div>
-    {% if staff %}
+    {% if editable %}
     <div class="detail-wide"><dt>Reported problem</dt><dd>{{ ticket.reported_problem }}</dd></div>
     {% if ticket.repair_notes %}<div class="detail-wide"><dt>Repair notes</dt><dd>{{ ticket.repair_notes }}</dd></div>{% endif %}
     {% endif %}
@@ -39,20 +40,20 @@
     {% if parts %}
     <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable repair parts">
       <table class="data-table">
-        <thead><tr><th scope="col">Part</th><th scope="col">Quantity</th><th scope="col">Unit price</th><th scope="col">Line total</th>{% if staff and not ticket.is_paid %}<th scope="col"><span class="sr-only">Remove part</span></th>{% endif %}</tr></thead>
+        <thead><tr><th scope="col">Part</th><th scope="col">Quantity</th><th scope="col">Unit price</th><th scope="col">Line total</th>{% if editable and not ticket.is_paid %}<th scope="col"><span class="sr-only">Remove part</span></th>{% endif %}</tr></thead>
         <tbody>
           {% for part in parts %}
           <tr>
             <td><a class="table-link" href="{{ url_for('detail', resource='inventory', record_id=part.inventory_item_id) }}">{{ part.item_name }}</a><span class="table-subline">{{ part.sku }}</span></td>
             <td>{{ part.quantity }}</td><td class="tabular">{{ money(part.unit_price) }}</td><td class="tabular">{{ money(part.line_total) }}</td>
-            {% if staff and not ticket.is_paid %}<td class="table-action"><form method="post" action="{{ url_for('remove_part', ticket_id=ticket.ticket_id, item_id=part.inventory_item_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-small button-danger" type="submit" aria-label="Remove {{ part.item_name }}">Remove</button></form></td>{% endif %}
+            {% if editable and not ticket.is_paid %}<td class="table-action"><form method="post" action="{{ url_for('remove_part', ticket_id=ticket.ticket_id, item_id=part.inventory_item_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-small button-danger" type="submit" aria-label="Remove {{ part.item_name }}">Remove</button></form></td>{% endif %}
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}<p class="empty-state">No parts added to this repair yet.</p>{% endif %}
-    {% if staff and not ticket.is_paid and available_parts %}
+    {% if editable and not ticket.is_paid and available_parts %}
     <form class="panel-form" action="{{ url_for('add_part', ticket_id=ticket.ticket_id) }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="inline-fields part-fields">
@@ -76,7 +77,7 @@
       {% endfor %}
     </ul>
     {% else %}<p class="empty-state">No photos attached to this record.</p>{% endif %}
-    {% if staff %}
+    {% if editable %}
     <form class="panel-form" action="{{ url_for('add_photo', resource=resource, record_id=record_id) }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="inline-fields photo-fields">

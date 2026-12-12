@@ -1,23 +1,43 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from functools import wraps
+import hmac
 import os
+import re
 import secrets
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import urlsplit
 
+import click
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 import pymysql
+from pymysql.constants import CLIENT
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
+
+from demo import DEMO_PREFIX, DemoError, demo_expiry, private_schema, prune
 
 
 app = Flask(__name__)
 admin_hash = os.environ.get("ADMIN_PASSWORD_HASH", "")
+office_db = os.environ.get("DB_NAME", "praxadon_repair_buddy")
+office_user = os.environ.get("DB_USER", "repairbuddy")
+demo_user = os.environ.get("DEMO_DB_USER", "")
+demo_password = os.environ.get("DEMO_DB_PASSWORD", "")
+demo_enabled = bool(demo_user and demo_password)
+reference_db = os.environ.get("DEMO_REFERENCE_DB", "repairbuddy_reference")
 secret = os.environ.get("APP_SECRET_KEY", "")
-if admin_hash and len(secret) < 32:
+if (admin_hash or demo_enabled) and len(secret) < 32:
     raise RuntimeError("Set APP_SECRET_KEY to a random secret of at least 32 characters.")
+if demo_enabled and (
+    not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", reference_db)
+    or office_db.lower() == reference_db
+    or reference_db.startswith(DEMO_PREFIX)
+    or office_db.lower().startswith(DEMO_PREFIX)
+    or demo_user.lower() == office_user.lower()
+):
+    raise RuntimeError("Configure separate demo credentials and an independent reference database.")
 
 app.config.update(
     SECRET_KEY=secret or secrets.token_hex(32),
@@ -36,22 +56,57 @@ class FormError(ValueError):
     pass
 
 
+def database_connection(schema, *, demo=False, seed=False):
+    return pymysql.connect(
+        host=os.environ.get("DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("DB_PORT", "3306")),
+        database=schema,
+        user=demo_user if demo else office_user,
+        password=demo_password if demo else os.environ.get("DB_PASSWORD", ""),
+        charset="utf8mb4",
+        cursorclass=pymysql.cursors.DictCursor,
+        autocommit=seed,
+        client_flag=CLIENT.MULTI_STATEMENTS if seed else 0,
+        connect_timeout=4,
+        read_timeout=10,
+        write_timeout=10,
+        init_command="SET SESSION time_zone = '+00:00'",
+    )
+
+
+def current_demo_schema():
+    if not demo_enabled or session.get("staff") or not session.get("demo_active"):
+        return None
+    name = session.get("demo_schema")
+    expiry = demo_expiry(name)
+    if expiry and expiry > time():
+        return name
+    session.pop("demo_active", None)
+    session.pop("demo_schema", None)
+    return None
+
+
+def can_edit():
+    return bool(session.get("staff") or current_demo_schema())
+
+
 def database():
     if "database" not in g:
-        g.database = pymysql.connect(
-            host=os.environ.get("DB_HOST", "127.0.0.1"),
-            port=int(os.environ.get("DB_PORT", "3306")),
-            database=os.environ.get("DB_NAME", "praxadon_repair_buddy"),
-            user=os.environ.get("DB_USER", "repairbuddy"),
-            password=os.environ.get("DB_PASSWORD", ""),
-            charset="utf8mb4",
-            cursorclass=pymysql.cursors.DictCursor,
-            autocommit=False,
-            connect_timeout=4,
-            read_timeout=10,
-            write_timeout=10,
-            init_command="SET SESSION time_zone = '+00:00'",
-        )
+        if session.get("staff") or not demo_enabled:
+            g.database = database_connection(office_db)
+        else:
+            demo_schema = g.get("edit_demo_schema") or current_demo_schema()
+            try:
+                g.database = database_connection(demo_schema or reference_db, demo=True)
+            except pymysql.err.OperationalError as error:
+                if not demo_schema or error.args[0] != 1049:
+                    raise
+                session.pop("demo_active", None)
+                session.pop("demo_schema", None)
+                if request.method != "GET":
+                    abort(400, "The demo session expired. Start a new demo to edit records.")
+                flash("Your demo session expired. Start a new demo to edit records.", "error")
+                g.database = database_connection(reference_db, demo=True)
     return g.database
 
 
@@ -96,13 +151,16 @@ def commit(action):
         raise
 
 
-def staff_only(view):
+def editor_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("staff"):
+        demo_schema = current_demo_schema()
+        if not session.get("staff") and not demo_schema:
             if request.method == "GET":
                 return redirect(url_for("login"))
             abort(403)
+        if demo_schema:
+            g.edit_demo_schema = demo_schema
         return view(*args, **kwargs)
 
     return wrapped
@@ -132,8 +190,8 @@ def security_headers(response):
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; "
         "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     )
-    if session.get("staff") or request.endpoint == "login":
-        response.headers["Cache-Control"] = "no-store"
+    if session.get("staff") or session.get("demo_active") or session.modified or request.endpoint in {"login", "logout", "start_demo", "leave_demo"}:
+        response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
@@ -206,7 +264,11 @@ RESOURCE_CONFIG = {
 
 @app.context_processor
 def shared_context():
-    return {"staff": bool(session.get("staff")), "csrf_token": csrf_token, "resources": RESOURCES, "money": money}
+    staff = bool(session.get("staff"))
+    in_demo = bool(current_demo_schema())
+    return {"staff": staff, "can_edit": staff or in_demo, "in_demo": in_demo,
+            "demo_available": demo_enabled and not staff,
+            "csrf_token": csrf_token, "resources": RESOURCES, "money": money}
 
 
 @app.get("/healthz")
@@ -215,11 +277,13 @@ def health():
         "device_images", "inventory_images", "repair_ticket_items",
     }
     try:
-        tables = {row["TABLE_NAME"] for row in query(
-            "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"
-        )}
-        if expected_tables <= tables:
-            return jsonify(status="ok")
+        databases = [(office_db, False)] + ([(reference_db, True)] if demo_enabled else [])
+        for name, demo in databases:
+            with database_connection(name, demo=demo) as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")
+                if not expected_tables <= {row["TABLE_NAME"] for row in cursor.fetchall()}:
+                    return jsonify(status="unavailable"), 503
+        return jsonify(status="ok")
     except pymysql.err.MySQLError:
         app.logger.exception("Repair Buddy database readiness check failed")
     return jsonify(status="unavailable"), 503
@@ -385,7 +449,7 @@ def linked_rows(resource, rows, key):
 def detail(resource, record_id):
     config = config_for(resource)
     item = find_record(resource, record_id)
-    staff = session.get("staff")
+    editing = can_edit()
     details = []
     sections = []
     photos = []
@@ -398,7 +462,7 @@ def detail(resource, record_id):
     if resource == "customers":
         title = f"{item['first_name']} {item['last_name']}"
         details = [("Customer ID", record_id), ("City", item["city"]), ("State", item["state"])]
-        if staff:
+        if editing:
             details.extend([(label, item[key]) for key, label in (("phone", "Phone"), ("email", "Email"), ("street_address", "Street address"), ("zip_code", "ZIP code"))])
         sections.append({
             "title": "Devices", "columns": [("device_id", "Device ID"), ("device_type", "Type"), ("brand", "Brand"), ("model", "Model")],
@@ -408,7 +472,7 @@ def detail(resource, record_id):
         title = " ".join(value for value in (item["brand"], item["model"]) if value) or item["device_type"]
         owner = get_row("SELECT CONCAT(first_name,' ',last_name) AS name FROM customers WHERE customer_id=%s", (item["customer_id"],))
         details = [("Device ID", record_id), ("Customer", owner["name"]), ("Type", item["device_type"]), ("Brand", item["brand"]), ("Model", item["model"])]
-        if staff:
+        if editing:
             details.append(("Serial number", item["serial_number"]))
         sections.append({
             "title": "Repair history", "columns": [("ticket_id", "Ticket"), ("status", "Status"), ("opened_at", "Opened"), ("is_paid", "Paid")],
@@ -417,7 +481,7 @@ def detail(resource, record_id):
     elif resource == "tickets":
         title = f"Repair ticket #{record_id}"
         ticket = get_row(TICKETS_QUERY + " WHERE t.ticket_id=%s", (record_id,))
-        if not staff:
+        if not editing:
             ticket["repair_notes"] = None
         details = [("Customer", ticket["customer_name"]), ("Device", ticket["device_name"]), ("Technician", ticket["technician_name"] or "Unassigned"),
                    ("Status", ticket["status"]), ("Opened (UTC)", ticket["opened_at"]), ("Estimated completion (UTC)", ticket["estimated_completion_at"]),
@@ -428,7 +492,7 @@ def detail(resource, record_id):
             WHERE p.ticket_id=%s ORDER BY i.item_name, p.inventory_item_id
         """, (record_id,))
         ticket_total = ticket["labor_charge"] + sum((p["line_total"] for p in parts), Decimal("0.00"))
-        if staff and not ticket["is_paid"]:
+        if editing and not ticket["is_paid"]:
             available_parts = query("SELECT inventory_item_id, sku, item_name, stock_quantity, retail_price FROM inventory_items WHERE stock_quantity > 0 ORDER BY item_name")
     elif resource == "inventory":
         title = item["item_name"]
@@ -436,7 +500,7 @@ def detail(resource, record_id):
     else:
         title = f"{item['first_name']} {item['last_name']}"
         details = [("Team member ID", record_id), ("Role", item["job_title"]), ("Active", "Yes" if item["is_active"] else "No"), ("Hire date", item["hire_date"])]
-        if staff:
+        if editing:
             details.extend([("Work email", item["work_email"]), ("Phone", item["phone"]), ("Responsibilities", item["responsibilities"])])
 
     if show_photos:
@@ -587,13 +651,13 @@ def record_form(resource, record_id=None):
 
 
 @app.route("/records/<resource>/new", methods=["GET", "POST"])
-@staff_only
+@editor_required
 def create(resource):
     return record_form(resource)
 
 
 @app.route("/records/<resource>/<int:record_id>/edit", methods=["GET", "POST"])
-@staff_only
+@editor_required
 def edit(resource, record_id):
     return record_form(resource, record_id)
 
@@ -607,7 +671,7 @@ def lock_ticket(ticket_id):
 
 
 @app.post("/tickets/<int:ticket_id>/parts")
-@staff_only
+@editor_required
 def add_part(ticket_id):
     def write():
         item_id = whole_number(request.form.get("inventory_item_id"), "inventory item", minimum=1)
@@ -639,7 +703,7 @@ def add_part(ticket_id):
 
 
 @app.post("/tickets/<int:ticket_id>/parts/<int:item_id>/remove")
-@staff_only
+@editor_required
 def remove_part(ticket_id, item_id):
     def write():
         lock_ticket(ticket_id)
@@ -661,7 +725,7 @@ def remove_part(ticket_id, item_id):
 
 
 @app.post("/records/<resource>/<int:record_id>/photos")
-@staff_only
+@editor_required
 def add_photo(resource, record_id):
     if resource not in PHOTO_TABLES:
         abort(404)
@@ -682,6 +746,49 @@ def add_photo(resource, record_id):
 
 LOGIN_ATTEMPTS = {}
 LOGIN_LOCK = Lock()
+
+
+@app.post("/demo/start")
+def start_demo():
+    if not demo_enabled:
+        abort(404)
+    if session.get("staff") or current_demo_schema():
+        return redirect(url_for("dashboard"), code=303)
+    browser_key = hmac.new(secret.encode(), session["csrf_token"].encode(), "sha256").hexdigest()[:16]
+    try:
+        with database_connection(None, demo=True, seed=True) as connection:
+            name = private_schema(connection, browser_key)
+    except DemoError as error:
+        flash(str(error), "error")
+    except (OSError, pymysql.err.MySQLError):
+        app.logger.exception("Repair Buddy could not initialize a demo schema")
+        flash("Unable to start the demo right now. Please try again in a moment.", "error")
+    else:
+        session.permanent = True
+        session["demo_active"] = True
+        session["demo_schema"] = name
+        flash("Your interactive demo is ready. Changes are private to this browser.", "success")
+    return redirect(url_for("dashboard"), code=303)
+
+
+@app.post("/demo/leave")
+def leave_demo():
+    if session.pop("demo_active", None):
+        session.pop("demo_schema", None)
+        flash("You’re back to browsing the sample records.", "success")
+    return redirect(url_for("dashboard"), code=303)
+
+
+@app.cli.command("demo-prune")
+def prune_demos():
+    if not demo_enabled:
+        raise click.ClickException("Interactive demos are disabled.")
+    try:
+        with database_connection(None, demo=True, seed=True) as connection:
+            count = prune(connection)
+    except DemoError as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"Active and closing demo schemas: {count}")
 
 
 @app.route("/login", methods=["GET", "POST"])

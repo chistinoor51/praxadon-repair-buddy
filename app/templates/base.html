@@ -1,4 +1,5 @@
 <!doctype html>
+{% from 'ui.html' import start_demo_button with context %}
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -36,11 +37,29 @@
       </div>
     </aside>
     <main id="main-content" class="main">
-      <header class="topbar">
+      <header class="topbar{% if in_demo or (demo_available and not signed_in and current_path != url_for('dashboard')) %} topbar-with-action{% endif %}">
         <span class="workspace-name">Praxadon repair shop</span>
-        {% if signed_in %}<span class="mode mode-staff"><span></span>Staff access</span>{% else %}<span class="mode"><span></span>Read-only demo</span>{% endif %}
+        <div class="topbar-actions">
+          {% if signed_in %}
+            <span class="mode mode-staff"><span></span>Staff access</span>
+          {% elif in_demo %}
+            <span class="mode mode-demo"><span></span>Demo workspace</span>
+            <form class="demo-action" action="{{ url_for('leave_demo') }}" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="button button-small button-secondary" type="submit">Leave demo</button>
+            </form>
+          {% elif demo_available %}
+            {% if current_path == url_for('dashboard') %}<span class="mode"><span></span>Demo available</span>
+            {% else %}{{ start_demo_button('button button-small button-primary') }}{% endif %}
+          {% else %}
+            <span class="mode"><span></span>Read-only demo</span>
+          {% endif %}
+        </div>
       </header>
       <div class="content">
+        {% if in_demo and not signed_in %}
+          <p class="demo-notice"><strong>Demo workspace</strong> You’re editing your own copy of the sample records for up to four hours.</p>
+        {% endif %}
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}<div class="flash-stack" aria-live="polite">
             {% for category, message in messages %}<div class="flash flash-{{ category }}" role="status">{{ message }}</div>{% endfor %}

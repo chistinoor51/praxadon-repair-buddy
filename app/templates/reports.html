@@ -2,7 +2,7 @@
 {% from 'ui.html' import data_table with context %}
 {% block content %}
 <section class="page-head">
-  <div><h1>Live reports</h1><p>Results from the shop database at the time you open this page.</p></div>
+  <div><h1>Live reports</h1><p>{% if in_demo %}Results from your demo workspace at the time you open this page.{% else %}Results from the shop database at the time you open this page.{% endif %}</p></div>
 </section>
 <nav class="report-nav" aria-label="Jump to a report">
   {% for report in reports %}<a href="#report-{{ report.key }}">{{ report.title }} <span aria-hidden="true">↓</span></a>{% endfor %}

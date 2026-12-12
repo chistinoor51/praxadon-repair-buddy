@@ -6,11 +6,11 @@ Praxadon Repair Buddy is a CIS 386 database project for a fictional electronics 
 
 ## Repair shop application
 
+- Start an interactive demo to create and update records, assign technicians, record parts used, and mark repairs paid in full.
 - Browse sample customers, devices, repairs, parts, and technicians.
-- Use staff access to create and update records, assign technicians, record parts used, and mark repairs paid in full.
 - Run live reports for overdue repairs, active technicians, low stock, unpaid repair labor, average labor by status, and devices without photos.
 
-The demo uses fictional records. The customer and employee contact details are reserved for the staff view.
+Each interactive demo starts with its own copy of the fictional records and lasts up to four hours. Staff sign-in opens the shop workspace.
 
 ## Run locally
 
@@ -35,6 +35,24 @@ For local HTTP development, set `APP_COOKIE_SECURE=0` and run the app from the `
 ```sh
 cd app
 flask --app app run
+```
+
+## Enable the interactive demo
+
+Create a reference database and import the same sample data. The demo starts with the seed files from the project root.
+
+```sh
+sed 's/praxadon_repair_buddy/repairbuddy_reference/g' tables.sql | mariadb -u root -p
+sed 's/praxadon_repair_buddy/repairbuddy_reference/g' data.sql | mariadb -u root -p
+```
+
+Create a separate MariaDB account for the demo. Use a unique password and set `DEMO_DB_USER`, `DEMO_DB_PASSWORD`, and `DEMO_REFERENCE_DB` in the application environment.
+
+```sql
+CREATE USER 'repairbuddy_demo'@'127.0.0.1' IDENTIFIED BY 'replace-this-password';
+GRANT SELECT ON repairbuddy_reference.* TO 'repairbuddy_demo'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, INDEX, ALTER, REFERENCES
+    ON `repairbuddy\_demo\_%`.* TO 'repairbuddy_demo'@'127.0.0.1';
 ```
 
 ## Database deliverables

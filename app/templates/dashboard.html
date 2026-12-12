@@ -1,12 +1,23 @@
 {% extends 'base.html' %}
-{% from 'ui.html' import status_pill with context %}
+{% from 'ui.html' import start_demo_button, status_pill with context %}
 {% block content %}
+{% set editable = can_edit|default(staff) %}
 <section class="hero" aria-labelledby="overview-heading">
   <div class="hero-copy">
     <h1 id="overview-heading">Repair shop overview</h1>
-    <p>Follow the repair queue and check which parts are running low.</p>
+    {% if demo_available and not editable %}
+      <p>Create repair tickets, add parts, and run live reports using sample data.</p>
+    {% else %}
+      <p>Follow the repair queue and check which parts are running low.</p>
+    {% endif %}
     <div class="hero-actions">
-      <a class="button button-primary" href="{{ url_for('collection', resource='tickets') }}">View repair tickets <span aria-hidden="true">↗</span></a>
+      {% if demo_available and not editable %}
+        {{ start_demo_button() }}
+      {% elif editable %}
+        <a class="button button-primary" href="{{ url_for('create', resource='tickets') }}">Open a repair ticket <span aria-hidden="true">+</span></a>
+      {% else %}
+        <a class="button button-primary" href="{{ url_for('collection', resource='tickets') }}">View repair tickets <span aria-hidden="true">↗</span></a>
+      {% endif %}
       <a class="button button-hero" href="{{ url_for('reports') }}">Live reports</a>
     </div>
   </div>

@@ -4,7 +4,7 @@
 {% block content %}
 <section class="page-head">
   <div><h1>{{ title }}</h1>{% if description %}<p>{{ description }}</p>{% endif %}</div>
-  {% if staff %}<a class="button button-primary" href="{{ url_for('create', resource=resource) }}">Add {{ singular }} <span aria-hidden="true">+</span></a>{% endif %}
+  {% if can_edit|default(staff) %}<a class="button button-primary" href="{{ url_for('create', resource=resource) }}">Add {{ singular }} <span aria-hidden="true">+</span></a>{% endif %}
 </section>
 <section class="panel records-panel" aria-label="{{ title }} records">
   <div class="records-toolbar">

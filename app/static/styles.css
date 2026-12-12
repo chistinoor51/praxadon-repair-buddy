@@ -75,11 +75,17 @@ h2 { font-size: clamp(1.2rem, 1.8vw, 1.44rem); font-weight: 740; }
 .main { min-width: 0; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 65px; padding: 0 clamp(20px, 3.4vw, 52px); border-bottom: 1px solid var(--line); background: #fcfaf3; }
 .workspace-name { font-weight: 650; color: var(--muted); font-size: 13px; }
+.topbar-actions { display: flex; align-items: center; gap: 9px; }
+.demo-action { display: inline-flex; margin: 0; }
 .mode { display: inline-flex; align-items: center; gap: 8px; background: #ede8d7; color: #465349; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .mode span { background: #976044; }
 .mode-staff { background: var(--forest-soft); color: var(--forest); }
 .mode-staff span { background: #487357; }
+.mode-demo { background: var(--clay-soft); color: var(--clay-dark); }
+.mode-demo span { background: var(--clay-dark); }
 .content { max-width: 1510px; margin: 0 auto; padding: clamp(22px, 3vw, 42px) clamp(20px, 3.4vw, 52px) 48px; }
+.demo-notice { padding: 12px 15px; margin-bottom: 16px; border-left: 3px solid var(--clay-dark); border-radius: 0 8px 8px 0; background: var(--clay-soft); color: var(--clay-dark); font-size: 13px; }
+.demo-notice strong { margin-right: .4em; }
 
 .hero {
   display: flex; align-items: center; min-height: 266px; padding: clamp(25px, 4.1vw, 52px); overflow: hidden;
@@ -208,8 +214,9 @@ textarea { resize: vertical; }
 
 .login-layout { display: grid; align-items: start; min-height: 55vh; }
 .login-panel, .error-panel { max-width: 560px; padding: clamp(21px, 4.2vw, 37px); }
-.login-panel form { display: grid; gap: 13px; margin: 19px 0; }
+.login-panel > form { display: grid; gap: 13px; margin: 19px 0; }
 .login-panel .button { justify-self: start; }
+.login-alternative { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .error-panel .button { margin-top: 19px; }
 .flash-stack { display: grid; gap: 8px; margin-bottom: 14px; }
 .flash { padding: 10px 13px; border: 1px solid #bfcbbd; border-radius: 8px; background: var(--forest-soft); color: #254533; font-size: 13px; }
@@ -254,6 +261,8 @@ textarea { resize: vertical; }
 }
 
 @media (max-width: 460px) {
+  .topbar-with-action { justify-content: flex-end; }
+  .topbar-with-action .workspace-name { display: none; }
   .hero { background-image: linear-gradient(90deg, #173a30fa 0%, #173a30ef 36%, #173a30a6 74%, #173a3059), url('repair-bench.webp'); }
   .button { padding-inline: 12px; }
   .hero .button { min-height: 39px; font-size: 12px; }

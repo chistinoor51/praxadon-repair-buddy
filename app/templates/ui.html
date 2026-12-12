@@ -1,3 +1,10 @@
+{% macro start_demo_button(style='button button-primary') -%}
+  <form class="demo-action" action="{{ url_for('start_demo') }}" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="{{ style }}" type="submit">Start interactive demo</button>
+  </form>
+{%- endmacro %}
+
 {% macro status_pill(value) -%}
   {% set tone = {'Completed': 'green', 'In Progress': 'blue', 'Waiting for Parts': 'amber', 'Open': 'clay', 'Cancelled': 'muted'}.get(value, 'muted') %}
   <span class="pill pill-{{ tone }}">{{ value }}</span>

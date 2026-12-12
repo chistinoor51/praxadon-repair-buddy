@@ -6,6 +6,7 @@ Praxadon Repair Buddy is a CIS 386 database project for a fictional electronics 
 
 ## Repair shop application
 
+- Track active repairs, pickups, recent completions, and low stock from the service desk. The dashboard charts daily ticket intake and the breakdown by status using the active workspace’s database.
 - Open a repair ticket from one intake form. Add a new customer and device, or search for a returning customer and select or add their device.
 - Start an interactive demo to create and update records, assign technicians, record parts used, and mark repairs paid in full.
 - Browse sample customers, devices, repairs, parts, and technicians.

@@ -1,8 +1,10 @@
 {% extends 'base.html' %}
+{% from 'ui.html' import icon %}
 {% block content %}
 <section class="panel error-panel">
+  <span class="login-symbol">{{ icon('alert-circle', 22) }}</span>
   <h1>{{ title }}</h1>
   <p>{{ message }}</p>
-  <a class="button button-primary" href="{{ url_for('dashboard') }}">Return to overview</a>
+  <a class="button button-primary" href="{{ url_for('dashboard') }}">{{ icon('arrow-left', 15) }} Return to overview</a>
 </section>
 {% endblock %}

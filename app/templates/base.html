@@ -1,73 +1,77 @@
 <!doctype html>
-{% from 'ui.html' import start_demo_button with context %}
+{% from 'ui.html' import icon, start_demo_button with context %}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#193b32">
+  <meta name="theme-color" content="#101c31">
   <title>{% if title %}{{ title }} · {% endif %}Repair Buddy</title>
+  <link rel="icon" href="{{ url_for('static', filename='repair-buddy.svg') }}" type="image/svg+xml">
+  <link rel="preload" href="{{ url_for('static', filename='geist.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  {% block page_styles %}{% endblock %}
 </head>
 {% set current_path = request.path %}
 {% set signed_in = staff|default(false) %}
+{% set on_dashboard = request.endpoint == 'dashboard' %}
+{% set on_intake = request.endpoint == 'intake' %}
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="{{ url_for('dashboard') }}" aria-label="Praxadon Repair Buddy overview">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span class="brand-text"><span class="brand-owner">Praxadon</span><strong>Repair Buddy</strong></span>
+        <img class="brand-mark" src="{{ url_for('static', filename='repair-buddy.svg') }}" width="36" height="36" alt="">
+        <span class="brand-text"><strong>Repair Buddy</strong><span class="brand-owner">Praxadon</span></span>
       </a>
       <nav class="nav" aria-label="Main navigation">
-        {% for href, label in [(url_for('dashboard'), 'Overview'), (url_for('collection', resource='tickets'), 'Tickets'), (url_for('collection', resource='customers'), 'Customers'), (url_for('collection', resource='devices'), 'Devices'), (url_for('collection', resource='inventory'), 'Inventory'), (url_for('collection', resource='employees'), 'Team'), (url_for('reports'), 'Reports')] %}
-          {% set selected = current_path == href or href != '/' and current_path.startswith(href + '/') %}
-          <a href="{{ href }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% for href, label, glyph in [(url_for('dashboard'), 'Overview', 'grid'), (url_for('collection', resource='tickets'), 'Tickets', 'clipboard-list'), (url_for('collection', resource='customers'), 'Customers', 'users'), (url_for('collection', resource='devices'), 'Devices', 'laptop'), (url_for('collection', resource='inventory'), 'Inventory', 'package'), (url_for('collection', resource='employees'), 'Team', 'user'), (url_for('reports'), 'Reports', 'bar-chart')] %}
+          {% set selected = current_path == href or (href != '/' and current_path.startswith(href + '/')) or (label == 'Tickets' and on_intake) %}
+          <a href="{{ href }}"{% if selected %} aria-current="{{ 'page' if current_path == href else 'location' }}"{% endif %}>{{ icon(glyph, 18) }}<span>{{ label }}</span></a>
         {% endfor %}
       </nav>
       <div class="sidebar-bottom">
         {% if signed_in %}
           <form action="{{ url_for('logout') }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="sidebar-account" type="submit"><span class="account-dot"></span>Staff sign out</button>
+            <button class="sidebar-account" type="submit">{{ icon('log-out', 17) }} Staff sign out</button>
           </form>
         {% else %}
-          <a class="sidebar-account" href="{{ url_for('login') }}"><span class="account-dot"></span>Staff sign in</a>
+          <a class="sidebar-account" href="{{ url_for('login') }}">{{ icon('log-in', 17) }} Staff sign in</a>
         {% endif %}
-        <p>Database course project<br>Saginaw, Michigan</p>
       </div>
     </aside>
-    <main id="main-content" class="main">
-      <header class="topbar{% if in_demo or (demo_available and not signed_in and current_path != url_for('dashboard')) %} topbar-with-action{% endif %}">
-        <span class="workspace-name">Praxadon repair shop</span>
+    <div class="main">
+      <header class="topbar">
+        <span class="workspace-name">{{ icon('layers', 17) }} <span>Service desk</span></span>
         <div class="topbar-actions">
           {% if signed_in %}
-            <span class="mode mode-staff"><span></span>Staff access</span>
+            <span class="mode mode-staff"><span></span>Staff workspace</span>
           {% elif in_demo %}
-            <span class="mode mode-demo"><span></span>Demo workspace</span>
+            <span class="mode mode-demo" title="Your editable copy of the sample data lasts up to four hours"><span></span>Demo workspace</span>
             <form class="demo-action" action="{{ url_for('leave_demo') }}" method="post">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="button button-small button-secondary" type="submit">Leave demo</button>
             </form>
           {% elif demo_available %}
-            {% if current_path == url_for('dashboard') %}<span class="mode"><span></span>Demo available</span>
+            {% if on_dashboard %}<span class="mode"><span></span>Sample data</span>
             {% else %}{{ start_demo_button('button button-small button-primary') }}{% endif %}
           {% else %}
             <span class="mode"><span></span>Read-only demo</span>
           {% endif %}
+          {% if can_edit|default(signed_in) and not on_dashboard and not on_intake %}
+            <a class="button button-small button-primary topbar-intake" href="{{ url_for('intake') }}">{{ icon('plus', 15) }} New ticket</a>
+          {% endif %}
         </div>
       </header>
-      <div class="content">
-        {% if in_demo and not signed_in %}
-          <p class="demo-notice"><strong>Demo workspace</strong> You’re editing your own copy of the sample records for up to four hours.</p>
-        {% endif %}
+      <main id="main-content" class="content" tabindex="-1">
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}<div class="flash-stack" aria-live="polite">
             {% for category, message in messages %}<div class="flash flash-{{ category }}" role="status">{{ message }}</div>{% endfor %}
           </div>{% endif %}
         {% endwith %}
         {% block content %}{% endblock %}
-      </div>
-    </main>
+      </main>
+    </div>
   </div>
 </body>
 </html>

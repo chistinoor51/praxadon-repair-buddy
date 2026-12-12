@@ -214,7 +214,14 @@ def field(name, label, field_type="text", *, required=False, limit=None, choices
     }
 
 
-STATUS_CHOICES = [(value, value) for value in ("Open", "In Progress", "Waiting for Parts", "Completed")]
+TICKET_STATUSES = (
+    ("open", "Open"),
+    ("in_progress", "In Progress"),
+    ("waiting_for_parts", "Waiting for Parts"),
+    ("ready_for_pickup", "Ready for Pickup"),
+    ("completed", "Completed"),
+)
+STATUS_CHOICES = [(label, label) for _, label in TICKET_STATUSES]
 RESOURCES = {"customers": "Customers", "devices": "Devices", "tickets": "Repairs", "inventory": "Inventory", "employees": "Team"}
 RESOURCE_CONFIG = {
     "customers": {
@@ -310,20 +317,54 @@ TICKETS_QUERY = f"""
 
 @app.get("/")
 def dashboard():
-    counts = get_row("""
-        SELECT (SELECT COUNT(*) FROM repair_tickets WHERE status <> 'Completed') AS open_tickets,
-               (SELECT COUNT(*) FROM repair_tickets WHERE status = 'Waiting for Parts') AS waiting,
-               (SELECT COUNT(*) FROM repair_tickets WHERE status = 'Completed' AND is_paid = 0) AS unpaid,
-               (SELECT COUNT(*) FROM inventory_items WHERE stock_quantity < 5) AS low_stock
-    """)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    today = now.date()
+    start = today - timedelta(days=13)
+    tomorrow = today + timedelta(days=1)
+    opened = {row["opened_day"]: row["ticket_count"] for row in query("""
+        SELECT DATE(opened_at) AS opened_day, COUNT(*) AS ticket_count
+        FROM repair_tickets
+        WHERE opened_at >= %s AND opened_at < %s
+        GROUP BY DATE(opened_at)
+    """, (start, tomorrow))}
+    ticket_activity = []
+    for offset in range(14):
+        day = start + timedelta(days=offset)
+        ticket_activity.append({"date": day.isoformat(), "label": f"{day:%b} {day.day}", "count": opened.get(day, 0)})
+
+    keys_by_status = {label.casefold(): key for key, label in TICKET_STATUSES}
+    counts = {key: 0 for key, _ in TICKET_STATUSES}
+    completed_week = 0
+    for row in query("""
+        SELECT status, COUNT(*) AS ticket_count,
+            COUNT(CASE WHEN completed_at >= %s AND completed_at <= %s THEN 1 END) AS recent_completions
+        FROM repair_tickets GROUP BY status
+    """, (now - timedelta(days=7), now)):
+        key = keys_by_status.get(row["status"].strip().casefold(), "other")
+        counts[key] = counts.get(key, 0) + row["ticket_count"]
+        if key == "completed":
+            completed_week += row["recent_completions"]
+    total = sum(counts.values())
+    categories = [*TICKET_STATUSES, ("other", "Other")] if counts.get("other") else TICKET_STATUSES
+    status_breakdown = [
+        {"key": key, "status": label, "label": label, "count": counts[key],
+         "percent": 100 * counts[key] / total if total else 0}
+        for key, label in categories
+    ]
+    low_stock_count = get_row("SELECT COUNT(*) AS count FROM inventory_items WHERE stock_quantity < 5")["count"]
     metrics = [
-        {"label": "Active repairs", "value": counts["open_tickets"], "note": "Includes parts holds"},
-        {"label": "Waiting for parts", "value": counts["waiting"], "note": "Repairs with a parts hold"},
-        {"label": "Unpaid repairs", "value": counts["unpaid"], "note": "Completed tickets"},
-        {"label": "Low stock", "value": counts["low_stock"], "note": "Below five units"},
+        {"key": "active", "label": "Active repairs", "value": sum(counts[key] for key in ("open", "in_progress", "waiting_for_parts")),
+         "note": "Open, in progress, or awaiting parts"},
+        {"key": "ready", "label": "Ready for pickup", "value": counts["ready_for_pickup"], "note": "Awaiting customer pickup"},
+        {"key": "completed_week", "label": "Completed", "value": completed_week, "note": "Past seven days"},
+        {"key": "low_stock", "label": "Low stock", "value": low_stock_count, "note": "Below five units"},
     ]
     return render_template(
         "dashboard.html", metrics=metrics,
+        ticket_activity=ticket_activity,
+        ticket_activity_max=max(1, max(opened.values(), default=0)),
+        ticket_activity_total=sum(opened.values()),
+        status_breakdown=status_breakdown, ticket_total_count=total,
         latest_tickets=query(TICKETS_QUERY + " ORDER BY t.opened_at DESC, t.ticket_id DESC LIMIT 5"),
         low_stock=query("""
             SELECT inventory_item_id, item_name, sku, stock_quantity, supplier_name

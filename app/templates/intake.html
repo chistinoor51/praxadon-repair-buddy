@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'ui.html' import icon %}
 {% macro intake_fields(items) -%}
   <div class="form-grid">
     {% for field in items %}
@@ -22,7 +23,7 @@
 {% set existing_device = existing_customer and values.device_mode == 'existing' %}
 {% set waiting_customer = existing_customer and not selected_customer %}
 <div class="intake-shell">
-  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('collection', resource='tickets') }}">Repair tickets</a></nav>
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('collection', resource='tickets') }}">{{ icon('arrow-left', 14) }} Repair tickets</a></nav>
   <header class="page-head"><div><h1>{{ title }}</h1>{% if description %}<p>{{ description }}</p>{% endif %}</div></header>
   {% if error %}<div class="flash flash-error intake-error" role="alert">{{ error }}</div>{% endif %}
 
@@ -30,7 +31,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <section class="panel intake-panel" aria-labelledby="intake-customer-heading">
       <div class="intake-panel-head">
-        <h2 id="intake-customer-heading">Customer</h2>
+        <h2 class="intake-heading" id="intake-customer-heading">{{ icon('users', 18) }} Customer</h2>
         <fieldset class="intake-switch"><legend class="sr-only">Choose a customer type</legend>
           <label><input type="radio" name="customer_mode" value="new"{% if not existing_customer %} checked{% endif %}><span>New customer</span></label>
           <label><input type="radio" name="customer_mode" value="existing"{% if existing_customer %} checked{% endif %}><span>Find existing</span></label>
@@ -67,7 +68,7 @@
 
     <section class="panel intake-panel" aria-labelledby="intake-device-heading">
       <div class="intake-panel-head">
-        <h2 id="intake-device-heading">Device</h2>
+        <h2 class="intake-heading" id="intake-device-heading">{{ icon('laptop', 18) }} Device</h2>
         <fieldset class="intake-switch" data-device-switch{% if not existing_customer or waiting_customer %} hidden{% endif %}><legend class="sr-only">Choose a device type</legend>
           <label><input type="radio" name="device_mode" value="existing"{% if existing_device %} checked{% endif %}{% if not devices %} disabled{% endif %}><span>Existing device</span></label>
           <label><input type="radio" name="device_mode" value="new"{% if not existing_device %} checked{% endif %}><span>New device</span></label>
@@ -90,12 +91,12 @@
       </fieldset>
     </section>
 
-    <section class="panel intake-panel" aria-labelledby="intake-details-heading">
-      <div class="intake-panel-head"><h2 id="intake-details-heading">Repair details</h2></div>
+    <section class="panel intake-panel intake-repair" aria-labelledby="intake-details-heading">
+      <div class="intake-panel-head"><h2 class="intake-heading" id="intake-details-heading">{{ icon('clipboard-list', 18) }} Repair details</h2></div>
       {{ intake_fields(ticket_fields) }}
     </section>
     <div class="form-actions intake-actions">
-      <button class="button button-primary" type="submit">Open repair ticket <span aria-hidden="true">→</span></button>
+      <button class="button button-primary" type="submit">{{ icon('check', 17) }} Open repair ticket</button>
       <a class="button button-secondary" href="{{ url_for('collection', resource='tickets') }}">Cancel</a>
     </div>
   </form>

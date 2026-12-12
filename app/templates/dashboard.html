@@ -14,7 +14,7 @@
       {% if demo_available and not editable %}
         {{ start_demo_button() }}
       {% elif editable %}
-        <a class="button button-primary" href="{{ url_for('create', resource='tickets') }}">Open a repair ticket <span aria-hidden="true">+</span></a>
+        <a class="button button-primary" href="{{ url_for('intake') }}">Open a repair ticket <span aria-hidden="true">+</span></a>
       {% else %}
         <a class="button button-primary" href="{{ url_for('collection', resource='tickets') }}">View repair tickets <span aria-hidden="true">↗</span></a>
       {% endif %}

@@ -11,9 +11,9 @@
   </div>
   {% if editable %}
   <div class="page-actions">
-    {% if resource == 'customers' %}<a class="button button-secondary" href="{{ url_for('create', resource='devices', customer_id=record_id) }}">Add device</a>{% endif %}
-    {% if resource == 'devices' %}<a class="button button-secondary" href="{{ url_for('create', resource='tickets', device_id=record_id) }}">Open repair ticket</a>{% endif %}
-    <a class="button button-primary" href="{{ url_for('edit', resource=resource, record_id=record_id) }}">Edit record</a>
+    {% if resource == 'customers' %}<a class="button button-primary" href="{{ url_for('intake', customer_id=record_id) }}">Open repair ticket</a>{% endif %}
+    {% if resource == 'devices' %}<a class="button button-primary" href="{{ url_for('intake', device_id=record_id) }}">Open repair ticket</a>{% endif %}
+    <a class="button {{ 'button-secondary' if resource in ['customers', 'devices'] else 'button-primary' }}" href="{{ url_for('edit', resource=resource, record_id=record_id) }}">Edit record</a>
   </div>
   {% endif %}
 </section>

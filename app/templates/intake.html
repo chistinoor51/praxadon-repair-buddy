@@ -1,0 +1,104 @@
+{% extends 'base.html' %}
+{% macro intake_fields(items) -%}
+  <div class="form-grid">
+    {% for field in items %}
+    <div class="field{% if field.type == 'textarea' or field.name == 'street_address' %} field-wide{% endif %}">
+      <label for="intake-{{ field.name }}">{{ field.label }}{% if field.required %}<span class="required" aria-hidden="true"> *</span>{% endif %}</label>
+      {% if field.type == 'select' %}
+        <select id="intake-{{ field.name }}" name="{{ field.name }}"{% if field.required %} required{% endif %}>
+          {% for value, label in field.choices %}<option value="{{ value }}"{% if (field.value if field.value is not none else '')|string == (value if value is not none else '')|string %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      {% elif field.type == 'textarea' %}
+        <textarea id="intake-{{ field.name }}" name="{{ field.name }}" rows="3"{% if field.required %} required{% endif %}{% if field.limit %} maxlength="{{ field.limit }}"{% endif %}{% if field.placeholder %} placeholder="{{ field.placeholder }}"{% endif %}>{{ field.value if field.value is not none else '' }}</textarea>
+      {% else %}
+        <input id="intake-{{ field.name }}" name="{{ field.name }}" type="{{ 'number' if field.type == 'money' else field.type }}" value="{{ field.value if field.value is not none else '' }}"{% if field.type == 'money' %} min="0" step="0.01"{% elif field.type == 'number' %} min="0" step="1"{% endif %}{% if field.required %} required{% endif %}{% if field.limit %} maxlength="{{ field.limit }}"{% endif %}{% if field.placeholder %} placeholder="{{ field.placeholder }}"{% endif %}>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+{%- endmacro %}
+{% block content %}
+{% set existing_customer = values.customer_mode == 'existing' %}
+{% set existing_device = existing_customer and values.device_mode == 'existing' %}
+{% set waiting_customer = existing_customer and not selected_customer %}
+<div class="intake-shell">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('collection', resource='tickets') }}">Repair tickets</a></nav>
+  <header class="page-head"><div><h1>{{ title }}</h1>{% if description %}<p>{{ description }}</p>{% endif %}</div></header>
+  {% if error %}<div class="flash flash-error intake-error" role="alert">{{ error }}</div>{% endif %}
+
+  <form class="intake-form" method="post" action="{{ url_for('intake') }}" data-intake data-search-url="{{ url_for('intake_customers') }}" data-devices-url="{{ url_for('intake_customer_devices', customer_id=0) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <section class="panel intake-panel" aria-labelledby="intake-customer-heading">
+      <div class="intake-panel-head">
+        <h2 id="intake-customer-heading">Customer</h2>
+        <fieldset class="intake-switch"><legend class="sr-only">Choose a customer type</legend>
+          <label><input type="radio" name="customer_mode" value="new"{% if not existing_customer %} checked{% endif %}><span>New customer</span></label>
+          <label><input type="radio" name="customer_mode" value="existing"{% if existing_customer %} checked{% endif %}><span>Find existing</span></label>
+        </fieldset>
+      </div>
+
+      <fieldset class="intake-fields" data-customer-new{% if existing_customer %} hidden disabled{% endif %}>
+        <legend class="sr-only">New customer details</legend>
+        {% set address_names = ['street_address', 'city', 'state', 'zip_code'] %}
+        {% set address_fields = customer_fields|selectattr('name', 'in', address_names)|list %}
+        {{ intake_fields(customer_fields|rejectattr('name', 'in', address_names)) }}
+        {% if address_fields %}
+        <details class="intake-address"{% if address_fields|selectattr('value')|list %} open{% endif %}>
+          <summary>Add address details</summary>
+          {{ intake_fields(address_fields) }}
+        </details>
+        {% endif %}
+      </fieldset>
+
+      <fieldset class="intake-fields" data-customer-existing{% if not existing_customer %} hidden disabled{% endif %}>
+        <legend class="sr-only">Find an existing customer</legend>
+        <input type="hidden" name="customer_id" value="{{ values.customer_id or '' }}" data-customer-id>
+        <div class="intake-selection" data-customer-selection{% if not selected_customer %} hidden{% endif %}>
+          <div><strong data-customer-name>{{ selected_customer.name if selected_customer else '' }}</strong><p data-customer-info>{{ (selected_customer.phone or selected_customer.email or selected_customer.city or '') if selected_customer else '' }}</p></div>
+          <button class="button button-secondary button-small" type="button" data-change-customer>Change customer</button>
+        </div>
+        <div class="intake-lookup" data-customer-lookup{% if selected_customer %} hidden{% endif %}>
+          <div class="field"><label for="intake-customer-search">Search by name, phone, or email</label><input id="intake-customer-search" data-customer-search type="search" name="customer_query" value="{{ values.customer_query or '' }}" autocomplete="off" aria-controls="intake-customer-results" placeholder="e.g. Miles Bennett"></div>
+          <ul class="intake-results" id="intake-customer-results" data-customer-results aria-label="Customer search results" hidden></ul>
+        </div>
+        <p class="intake-feedback" data-search-feedback role="status" aria-live="polite"></p>
+      </fieldset>
+    </section>
+
+    <section class="panel intake-panel" aria-labelledby="intake-device-heading">
+      <div class="intake-panel-head">
+        <h2 id="intake-device-heading">Device</h2>
+        <fieldset class="intake-switch" data-device-switch{% if not existing_customer or waiting_customer %} hidden{% endif %}><legend class="sr-only">Choose a device type</legend>
+          <label><input type="radio" name="device_mode" value="existing"{% if existing_device %} checked{% endif %}{% if not devices %} disabled{% endif %}><span>Existing device</span></label>
+          <label><input type="radio" name="device_mode" value="new"{% if not existing_device %} checked{% endif %}><span>New device</span></label>
+        </fieldset>
+      </div>
+      <p class="intake-feedback" data-device-wait{% if not waiting_customer %} hidden{% endif %}>Choose a customer to see their devices.</p>
+      <p class="intake-feedback" data-device-feedback role="status" aria-live="polite"></p>
+      <fieldset class="intake-fields" data-device-existing{% if waiting_customer or not existing_device %} hidden disabled{% endif %}>
+        <legend class="sr-only">Choose an existing device</legend>
+        <div class="field"><label for="intake-device-id">Customer’s device <span class="required" aria-hidden="true">*</span></label>
+          <select id="intake-device-id" name="device_id" required data-device-select>
+            <option value="">Select a device</option>
+            {% for device in devices %}<option value="{{ device.device_id }}"{% if device.device_id|string == values.device_id|string %} selected{% endif %}>{{ device.device_label }}{% if device.serial_number %} ({{ device.serial_number }}){% endif %}</option>{% endfor %}
+          </select>
+        </div>
+      </fieldset>
+      <fieldset class="intake-fields" data-device-new{% if waiting_customer or existing_device %} hidden disabled{% endif %}>
+        <legend class="sr-only">New device details</legend>
+        {{ intake_fields(device_fields) }}
+      </fieldset>
+    </section>
+
+    <section class="panel intake-panel" aria-labelledby="intake-details-heading">
+      <div class="intake-panel-head"><h2 id="intake-details-heading">Repair details</h2></div>
+      {{ intake_fields(ticket_fields) }}
+    </section>
+    <div class="form-actions intake-actions">
+      <button class="button button-primary" type="submit">Open repair ticket <span aria-hidden="true">→</span></button>
+      <a class="button button-secondary" href="{{ url_for('collection', resource='tickets') }}">Cancel</a>
+    </div>
+  </form>
+</div>
+<script src="{{ url_for('static', filename='intake.js') }}" defer></script>
+{% endblock %}

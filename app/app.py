@@ -135,6 +135,12 @@ def execute(sql, params=()):
         return cursor.lastrowid
 
 
+def insert_row(table, values):
+    names = ", ".join(values)
+    placeholders = ", ".join("%s" for _ in values)
+    return execute(f"INSERT INTO {table} ({names}) VALUES ({placeholders})", tuple(values.values()))
+
+
 def commit(action):
     connection = database()
     try:
@@ -156,6 +162,8 @@ def editor_required(view):
     def wrapped(*args, **kwargs):
         demo_schema = current_demo_schema()
         if not session.get("staff") and not demo_schema:
+            if request.endpoint in {"intake_customers", "intake_customer_devices"}:
+                return jsonify(error="Sign in or start the interactive demo to use intake."), 403
             if request.method == "GET":
                 return redirect(url_for("login"))
             abort(403)
@@ -564,6 +572,13 @@ def read_field(spec):
     return raw
 
 
+def technician_choices(current_id=None):
+    return [(row["employee_id"], row["name"]) for row in query("""
+        SELECT employee_id, CONCAT(first_name, ' ', last_name, IF(is_active=0, ' (inactive)', '')) AS name
+        FROM employees WHERE is_active = 1 OR employee_id = %s ORDER BY last_name, first_name, employee_id
+    """, (current_id,))]
+
+
 def form_fields(config, record):
     available = {}
     singular = config["singular"]
@@ -576,10 +591,7 @@ def form_fields(config, record):
             SELECT d.device_id, CONCAT({DEVICE_LABEL}, ' (', c.first_name, ' ', c.last_name, ')') AS name
             FROM devices AS d JOIN customers AS c ON c.customer_id=d.customer_id ORDER BY d.device_id DESC
         """)]
-        available["assigned_employee_id"] = [(row["employee_id"], row["name"]) for row in query("""
-            SELECT employee_id, CONCAT(first_name, ' ', last_name, IF(is_active=0, ' (inactive)', '')) AS name
-            FROM employees WHERE is_active = 1 OR employee_id = %s ORDER BY last_name, first_name
-        """, (record.get("assigned_employee_id"),))]
+        available["assigned_employee_id"] = technician_choices(record.get("assigned_employee_id"))
     default = {"is_active": True, "labor_charge": "0.00", "stock_quantity": 0, "status": "Open"}
     fields = []
     for spec in config["fields"]:
@@ -596,6 +608,13 @@ def form_fields(config, record):
     return fields
 
 
+def validate_new_assignment(employee_id):
+    if employee_id:
+        person = get_row("SELECT is_active FROM employees WHERE employee_id=%s FOR UPDATE", (employee_id,))
+        if not person or not person["is_active"]:
+            raise FormError("Choose an active team member for a new assignment.")
+
+
 def save_record(resource, record_id):
     config = config_for(resource)
     values = {spec["name"]: read_field(spec) for spec in config["fields"]}
@@ -608,23 +627,18 @@ def save_record(resource, record_id):
         if resource == "tickets":
             assigned = values["assigned_employee_id"]
             if assigned and (current is None or assigned != current["assigned_employee_id"]):
-                person = get_row("SELECT is_active FROM employees WHERE employee_id=%s", (assigned,))
-                if not person or not person["is_active"]:
-                    raise FormError("Choose an active team member for a new assignment.")
+                validate_new_assignment(assigned)
             if values["is_paid"] and values["status"] != "Completed":
                 raise FormError("Mark the repair completed before marking it paid.")
             if current and current["is_paid"] and values["is_paid"] and values["labor_charge"] != current["labor_charge"]:
                 raise FormError("Mark the ticket unpaid before changing the labor charge.")
             completed = current["completed_at"] if current else None
             values["completed_at"] = (completed or datetime.now(timezone.utc).replace(tzinfo=None)) if values["status"] == "Completed" else None
-        params = tuple(values.values())
-        names = ", ".join(values)
         if current:
             setters = ", ".join(f"{name}=%s" for name in values)
-            execute(f"UPDATE {table} SET {setters} WHERE {key}=%s", (*params, record_id))
+            execute(f"UPDATE {table} SET {setters} WHERE {key}=%s", (*values.values(), record_id))
             return record_id
-        placeholders = ", ".join("%s" for _ in values)
-        return execute(f"INSERT INTO {table} ({names}) VALUES ({placeholders})", params)
+        return insert_row(table, values)
 
     return commit(write)
 
@@ -650,9 +664,145 @@ def record_form(resource, record_id=None):
                            fields=form_fields(config, record), record_id=record_id, error=error), (400 if error else 200)
 
 
+INTAKE_CUSTOMER_FIELDS = RESOURCE_CONFIG["customers"]["fields"]
+INTAKE_DEVICE_FIELDS = [spec for spec in RESOURCE_CONFIG["devices"]["fields"] if spec["name"] != "customer_id"]
+INTAKE_TICKET_FIELDS = [
+    {**spec, "required": False, "placeholder": "0.00"} if spec["name"] == "labor_charge" else spec
+    for spec in RESOURCE_CONFIG["tickets"]["fields"] if spec["name"] not in {"device_id", "status", "is_paid"}
+]
+INTAKE_CUSTOMER_QUERY = """
+    SELECT c.customer_id, CONCAT(c.first_name, ' ', c.last_name) AS name,
+           c.first_name, c.last_name, c.phone, c.email, c.city
+    FROM customers AS c
+"""
+
+
+def devices_for_customer(customer_id):
+    return query(f"""
+        SELECT d.device_id, {DEVICE_LABEL} AS device_label, d.device_type, d.brand, d.model, d.serial_number
+        FROM devices AS d WHERE d.customer_id=%s ORDER BY device_label, d.device_id
+    """, (customer_id,))
+
+
+@app.get("/intake/customers")
+@editor_required
+def intake_customers():
+    term = request.args.get("q", "").strip()[:100]
+    if not term:
+        return jsonify(customers=[])
+    clause, params = match_for(term, ("CONCAT(c.first_name, ' ', c.last_name)", "c.phone", "c.email"))
+    digits = re.sub(r"[^0-9]", "", term)
+    if digits and re.fullmatch(r"[0-9()+ .-]+", term):
+        clause += " OR REGEXP_REPLACE(COALESCE(c.phone, ''), '[^0-9]', '') LIKE %s"
+        params += (f"%{digits}%",)
+    return jsonify(customers=query(INTAKE_CUSTOMER_QUERY + clause + " ORDER BY c.last_name, c.first_name, c.customer_id LIMIT 20", params))
+
+
+@app.get("/intake/customers/<int:customer_id>/devices")
+@editor_required
+def intake_customer_devices(customer_id):
+    if not get_row("SELECT customer_id FROM customers WHERE customer_id=%s", (customer_id,)):
+        return jsonify(error="Customer not found."), 404
+    return jsonify(devices=devices_for_customer(customer_id))
+
+
+def save_intake(customer_mode, device_mode):
+    if customer_mode not in {"new", "existing"} or device_mode not in {"new", "existing"}:
+        raise FormError("Choose new or existing for the customer and device.")
+    if customer_mode == "new" and device_mode == "existing":
+        raise FormError("Choose an existing customer for a device already on file.")
+
+    customer_fields = {spec["name"]: read_field(spec) for spec in INTAKE_CUSTOMER_FIELDS} if customer_mode == "new" else {}
+    device_fields = {spec["name"]: read_field(spec) for spec in INTAKE_DEVICE_FIELDS} if device_mode == "new" else {}
+    ticket = {spec["name"]: read_field(spec) for spec in INTAKE_TICKET_FIELDS}
+    ticket["labor_charge"] = ticket["labor_charge"] if ticket["labor_charge"] is not None else Decimal("0.00")
+
+    def write():
+        if customer_mode == "new":
+            customer_id = insert_row("customers", customer_fields)
+        else:
+            customer_id = whole_number(request.form.get("customer_id"), "Customer", minimum=1)
+            if not get_row("SELECT customer_id FROM customers WHERE customer_id=%s FOR UPDATE", (customer_id,)):
+                raise FormError("Choose a customer from the search results.")
+        if device_mode == "new":
+            device_id = insert_row("devices", {"customer_id": customer_id, **device_fields})
+        else:
+            device_id = whole_number(request.form.get("device_id"), "Device", minimum=1)
+            device = get_row("SELECT customer_id FROM devices WHERE device_id=%s FOR UPDATE", (device_id,))
+            if not device or device["customer_id"] != customer_id:
+                raise FormError("Choose a device that belongs to the selected customer.")
+        validate_new_assignment(ticket["assigned_employee_id"])
+        return insert_row("repair_tickets", {"device_id": device_id, "status": "Open", "is_paid": 0, **ticket})
+
+    return commit(write)
+
+
+@app.route("/intake", methods=["GET", "POST"])
+@editor_required
+def intake():
+    fields = INTAKE_CUSTOMER_FIELDS + INTAKE_DEVICE_FIELDS + INTAKE_TICKET_FIELDS
+    values = {name: "" for name in ("customer_id", "device_id", "customer_query", *(spec["name"] for spec in fields))}
+    values.update(customer_mode="new", device_mode="new")
+    error = None
+    if request.method == "POST":
+        values = {name: request.form.get(name, "") for name in values}
+        try:
+            ticket_id = save_intake(values["customer_mode"], values["device_mode"])
+            flash(f"Repair ticket #{ticket_id} opened.", "success")
+            return redirect(url_for("detail", resource="tickets", record_id=ticket_id), code=303)
+        except FormError as issue:
+            error = str(issue)
+    else:
+        requested_customer = request.args.get("customer_id", type=int)
+        requested_device = request.args.get("device_id", type=int)
+        if requested_device is not None:
+            device = get_row("SELECT customer_id FROM devices WHERE device_id=%s", (requested_device,))
+            if not device:
+                abort(404, "Device not found.")
+            if requested_customer is not None and requested_customer != device["customer_id"]:
+                abort(400, "The requested device belongs to a different customer.")
+            values.update(device_mode="existing", device_id=requested_device)
+            requested_customer = device["customer_id"]
+        if requested_customer is not None:
+            values.update(customer_mode="existing", customer_id=requested_customer)
+
+    customer_devices = []
+    selected_customer = None
+    if values["customer_mode"] == "existing" and values["customer_id"]:
+        try:
+            customer_id = whole_number(values["customer_id"], "Customer", minimum=1)
+        except FormError:
+            customer_id = None
+        if customer_id is not None:
+            selected_customer = get_row(INTAKE_CUSTOMER_QUERY + " WHERE c.customer_id=%s", (customer_id,))
+            if selected_customer:
+                customer_devices = devices_for_customer(customer_id)
+        if selected_customer is None and request.method == "GET":
+            abort(404, "Customer not found.")
+    if request.method == "GET" and customer_devices and not values["device_id"]:
+        values["device_mode"] = "existing"
+    assignees = [("", "Unassigned"), *technician_choices()]
+
+    def visible(spec):
+        return {**spec, "value": values[spec["name"]], "choices": assignees if spec["name"] == "assigned_employee_id" else spec["choices"]}
+
+    return render_template(
+        "intake.html", title="Open a repair ticket", description="Create or select the customer and device, then record the repair details.",
+        error=error, values=values, customer_fields=[visible(spec) for spec in INTAKE_CUSTOMER_FIELDS],
+        device_fields=[visible(spec) for spec in INTAKE_DEVICE_FIELDS], ticket_fields=[visible(spec) for spec in INTAKE_TICKET_FIELDS],
+        selected_customer=selected_customer, devices=customer_devices,
+    ), (400 if error else 200)
+
+
 @app.route("/records/<resource>/new", methods=["GET", "POST"])
 @editor_required
 def create(resource):
+    if resource == "tickets" and request.method == "GET":
+        selections = {key: value for key in ("customer_id", "device_id")
+                      if (value := request.args.get(key, type=int)) is not None}
+        return redirect(url_for("intake", **selections))
+    if resource == "tickets" and "customer_mode" in request.form:
+        return intake()
     return record_form(resource)
 
 

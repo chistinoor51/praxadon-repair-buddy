@@ -7,7 +7,6 @@ import re
 import secrets
 from threading import Lock
 from time import monotonic, time
-from urllib.parse import urlsplit
 
 import click
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
@@ -16,6 +15,7 @@ from pymysql.constants import CLIENT
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
+from catalog_images import displayable_photo, reference_image
 from demo import DEMO_PREFIX, DemoError, demo_expiry, private_schema, prune
 
 
@@ -442,7 +442,7 @@ def collection(resource):
             [("_id", "Customer ID"), ("name", "Customer"), ("city", "City"), ("state", "State")],
         ),
         "devices": (
-            f"SELECT d.device_id AS _id, {DEVICE_LABEL} AS device_name, d.device_type, CONCAT(c.first_name,' ',c.last_name) AS customer_name FROM devices AS d JOIN customers AS c ON c.customer_id=d.customer_id",
+            f"SELECT d.device_id AS _id, {DEVICE_LABEL} AS device_name, d.device_type, d.brand, d.model, CONCAT(c.first_name,' ',c.last_name) AS customer_name FROM devices AS d JOIN customers AS c ON c.customer_id=d.customer_id",
             [DEVICE_LABEL, "d.device_type", "CONCAT(c.first_name,' ',c.last_name)"], "d.device_id DESC",
             [("_id", "Device ID"), ("device_name", "Device"), ("device_type", "Type"), ("customer_name", "Customer")],
         ),
@@ -470,6 +470,8 @@ def collection(resource):
     rows = result[:50]
     if resource == "tickets":
         rows = [{"_id": row["ticket_id"], **{key: row[key] for key, _ in columns}} for row in rows]
+    elif resource in PHOTO_TABLES and rows:
+        representative_images(resource, rows)
     return render_template(
         "list.html", resource=resource, title=RESOURCES[resource], description=config["description"],
         columns=columns, rows=rows, query=term, page=page, has_more=len(result) > 50,
@@ -490,6 +492,29 @@ PHOTO_TABLES = {
 }
 
 
+def image_preview(resource, record, photo_url):
+    fallback = url_for("static", filename=reference_image(resource, record))
+    return {"_image_url": photo_url or fallback, "_image_fallback": fallback, "_image_is_reference": photo_url is None}
+
+
+def representative_images(resource, rows):
+    table, parent, photo_id = PHOTO_TABLES[resource]
+    record_ids = tuple(row["_id"] for row in rows)
+    placeholders = ", ".join("%s" for _ in record_ids)
+    preferred = {}
+    for photo in query(f"""
+        SELECT {parent} AS record_id, image_url FROM {table}
+        WHERE {parent} IN ({placeholders}) ORDER BY {parent}, uploaded_at DESC, {photo_id} DESC
+    """, record_ids):
+        record_id = photo["record_id"]
+        if record_id not in preferred:
+            link = displayable_photo(photo["image_url"])
+            if link:
+                preferred[record_id] = link
+    for row in rows:
+        row.update(image_preview(resource, row, preferred.get(row["_id"])))
+
+
 def linked_rows(resource, rows, key):
     return [{**row, "_url": url_for("detail", resource=resource, record_id=row[key])} for row in rows]
 
@@ -506,6 +531,7 @@ def detail(resource, record_id):
     parts = []
     available_parts = []
     ticket_total = None
+    record_image = None
     show_photos = resource in PHOTO_TABLES
 
     if resource == "customers":
@@ -554,10 +580,15 @@ def detail(resource, record_id):
 
     if show_photos:
         table, parent, photo_id = PHOTO_TABLES[resource]
-        photos = query(f"SELECT image_url, caption FROM {table} WHERE {parent}=%s ORDER BY {photo_id}", (record_id,))
+        photos = query(f"SELECT image_url, caption, uploaded_at, {photo_id} AS photo_id FROM {table} WHERE {parent}=%s ORDER BY {photo_id}", (record_id,))
+        for photo in photos:
+            photo["display_url"] = displayable_photo(photo["image_url"])
+        latest = max((photo for photo in photos if photo["display_url"]),
+                     key=lambda photo: (photo["uploaded_at"], photo["photo_id"]), default=None)
+        record_image = image_preview(resource, item, latest["display_url"] if latest else None)
     return render_template(
         "detail.html", resource=resource, title=title, description=config["description"], record_id=record_id,
-        details=details, sections=sections, photos=photos, show_photos=show_photos,
+        details=details, sections=sections, photos=photos, show_photos=show_photos, record_image=record_image,
         ticket=ticket, parts=parts, available_parts=available_parts, ticket_total=ticket_total,
     )
 
@@ -923,11 +954,10 @@ def add_photo(resource, record_id):
     find_record(resource, record_id)
     table, parent, _ = PHOTO_TABLES[resource]
     try:
-        link = read_field(field("image_url", "Photo URL", required=True, limit=2048))
+        link = displayable_photo(read_field(field("image_url", "Photo URL", required=True, limit=2048)))
         caption = read_field(field("caption", "Caption", limit=255))
-        parsed = urlsplit(link)
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or any(char.isspace() for char in link):
-            raise FormError("Enter an HTTPS photo URL.")
+        if not link:
+            raise FormError("Enter a valid HTTPS link to the photo.")
         commit(lambda: execute(f"INSERT INTO {table} ({parent}, image_url, caption) VALUES (%s,%s,%s)", (record_id, link, caption)))
         flash("Photo link saved.", "success")
     except ValueError as issue:

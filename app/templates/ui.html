@@ -76,8 +76,19 @@
   {%- endif %}
 {%- endmacro %}
 
+{% macro record_photo(image, resource, size=52) -%}
+  <span class="record-image-frame">
+    {% if image._image_url %}
+    <img src="{{ image._image_url }}" alt="" width="{{ size }}" height="{{ size }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-image-fallback="{{ image._image_fallback or '' }}">
+    {% endif %}
+    <span class="record-image-empty" aria-hidden="true">{{ icon('laptop' if resource == 'devices' else 'package', 21 if size == 52 else 32) }}</span>
+  </span>
+{%- endmacro %}
+
 {% macro data_table(columns, rows, resource=none, empty_text='No records found.') -%}
   {% if rows %}
+  {% set photo_key = {'devices': 'device_name', 'inventory': 'item_name'}.get(resource) %}
+  {% if photo_key %}{% set columns = columns|selectattr('0', 'equalto', photo_key)|list + columns|rejectattr('0', 'equalto', photo_key)|list %}{% endif %}
   <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable records">
     <table class="data-table" role="table">
       <thead role="rowgroup"><tr role="row">{% for key, label in columns %}<th scope="col" role="columnheader">{{ label }}</th>{% endfor %}{% if resource %}<th scope="col" role="columnheader"><span class="sr-only">View</span></th>{% endif %}</tr></thead>
@@ -86,7 +97,16 @@
           {%- set row_url = row._url or (url_for('detail', resource=resource, record_id=row._id) if resource else none) -%}
           <tr role="row">
             {% for key, label in columns %}
+              {% if key == photo_key %}
+              <td class="record-name-cell" role="cell" data-label="{{ label }}">
+                <a class="record-media-link" href="{{ row_url }}" data-record-image data-reference="{{ 'true' if row._image_is_reference else 'false' }}">
+                  {{ record_photo(row, resource) }}
+                  <span class="record-identity"><span class="record-name">{{ cell(row[key], key) }}</span><span class="record-reference">Reference image</span></span>
+                </a>
+              </td>
+              {% else %}
               <td role="cell" data-label="{{ label }}"><span class="mobile-table-label" aria-hidden="true">{{ label }}</span><span class="table-cell-value">{% if loop.first and row_url %}<a class="table-link" href="{{ row_url }}">{{ cell(row[key], key) }}</a>{% else %}{{ cell(row[key], key) }}{% endif %}</span></td>
+              {% endif %}
             {% endfor %}
             {% if resource %}<td class="table-action" role="cell"><a class="button button-small button-secondary" href="{{ row_url }}" aria-label="View {{ resource }} record {{ row._id }}">View {{ icon('arrow-up-right', 14) }}</a></td>{% endif %}
           </tr>

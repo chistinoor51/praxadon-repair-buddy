@@ -85,6 +85,113 @@
   text-decoration: underline;
 }
 
+.record-list-view .data-table .record-name-cell {
+  padding-block: 7px;
+}
+
+.record-media-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  border-radius: 7px;
+}
+
+.record-image-frame {
+  position: relative;
+  display: grid;
+  flex: 0 0 52px;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.record-image-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-reference='true'] .record-image-frame img,
+.record-feature .record-image-frame img {
+  object-fit: contain;
+}
+
+.record-image-frame img:not([hidden]) + .record-image-empty {
+  display: none;
+}
+
+.record-image-empty {
+  display: grid;
+  place-items: center;
+  grid-area: 1 / 1;
+}
+
+.record-identity {
+  min-width: 0;
+}
+
+.record-name {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.record-media-link:hover .record-name,
+.record-media-link:focus-visible .record-name {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.record-reference {
+  display: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+[data-record-image][data-reference='true'] .record-reference {
+  display: block;
+}
+
+.detail-with-image {
+  display: grid;
+  grid-template-columns: clamp(142px, 22%, 216px) minmax(0, 1fr);
+  align-items: start;
+  gap: 19px;
+  padding: 0 19px 17px;
+}
+
+.detail-with-image .detail-grid {
+  padding: 0;
+}
+
+.record-feature {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.record-feature .record-image-frame {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 9px;
+}
+
+.record-feature figcaption {
+  padding-inline: 2px;
+}
+
 .record-section-title {
   display: flex;
   align-items: center;
@@ -220,6 +327,20 @@
     padding-top: 9px;
   }
 
+  .record-list-view .data-table .record-name-cell {
+    display: block;
+    padding-block: 2px 9px;
+  }
+
+  .record-media-link {
+    gap: 10px;
+  }
+
+  .detail-with-image {
+    gap: 14px;
+    padding: 0 14px 15px;
+  }
+
   .record-list-view .data-table .nowrap {
     white-space: normal;
   }
@@ -230,6 +351,16 @@
 
   .report-head .record-count {
     padding-top: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .detail-with-image {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-feature .record-image-frame {
+    height: 158px;
   }
 }
 

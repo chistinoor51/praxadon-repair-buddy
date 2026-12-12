@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
-{% from 'ui.html' import data_table, icon, paid_pill, status_pill with context %}
+{% from 'ui.html' import data_table, icon, paid_pill, record_photo, status_pill with context %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='records.css') }}">
+{% if record_image %}<script src="{{ url_for('static', filename='record-images.js') }}" defer></script>{% endif %}
 {% endblock %}
 {% block content %}
 {% set editable = can_edit|default(staff) %}
@@ -25,6 +26,13 @@
     <div class="record-section-title">{{ icon('file-text', 19) }} <h2 id="details-heading">{{ 'Repair details' if ticket else 'Record details' }}</h2></div>
     {% if ticket %}<div class="detail-total"><span>Ticket total</span><strong>{{ money(ticket_total) }}</strong></div>{% endif %}
   </div>
+  {% if record_image %}
+  <div class="detail-with-image">
+    <figure class="record-feature" data-record-image data-reference="{{ 'true' if record_image._image_is_reference else 'false' }}">
+      {{ record_photo(record_image, resource, 240) }}
+      <figcaption class="record-reference">Reference image</figcaption>
+    </figure>
+  {% endif %}
   <dl class="detail-grid">
     {% for label, value in details %}
     <div{% if label|lower in ['reported problem', 'repair notes', 'responsibilities'] %} class="detail-wide"{% endif %}><dt>{{ label }}</dt><dd>{{ value if value is not none and value != '' else '—' }}</dd></div>
@@ -37,6 +45,7 @@
     {% endif %}
     {% endif %}
   </dl>
+  {% if record_image %}</div>{% endif %}
 </section>
 
 {% if ticket %}
@@ -84,7 +93,11 @@
     {% if photos %}
     <ul class="photo-list">
       {% for photo in photos %}
-      <li><span>{{ photo.caption or 'Uncaptioned photo' }}</span>{% if photo.image_url.startswith('https://') or photo.image_url.startswith('http://') %}<a class="text-link" href="{{ photo.image_url }}" target="_blank" rel="noopener noreferrer">Open photo {{ icon('external-link', 15) }}</a>{% endif %}</li>
+      <li>
+        <span>{{ photo.caption or 'Uncaptioned photo' }}</span>
+        {% if photo.display_url %}<a class="text-link" href="{{ photo.display_url }}" target="_blank" rel="noopener noreferrer">Open photo {{ icon('external-link', 15) }}</a>
+        {% else %}<span class="record-count">Photo unavailable</span>{% endif %}
+      </li>
       {% endfor %}
     </ul>
     {% else %}<p class="empty-state">No photos attached to this record.</p>{% endif %}
@@ -92,7 +105,7 @@
     <form class="panel-form" action="{{ url_for('add_photo', resource=resource, record_id=record_id) }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="inline-fields photo-fields">
-        <div class="field"><label for="photo-url">Photo URL</label><input id="photo-url" name="image_url" type="url" required maxlength="2048" placeholder="https://example.com/photo.jpg"></div>
+        <div class="field"><label for="photo-url">Photo URL</label><input id="photo-url" name="image_url" type="url" required maxlength="2048" placeholder="https://…"></div>
         <div class="field"><label for="photo-caption">Caption</label><input id="photo-caption" name="caption" maxlength="255"></div>
         <button class="button button-primary" type="submit">{{ icon('plus', 16) }} Add photo</button>
       </div>

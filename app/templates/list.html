@@ -3,6 +3,9 @@
 {% set singular = {'tickets':'ticket','customers':'customer','devices':'device','inventory':'inventory item','employees':'employee'}.get(resource, 'record') %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='records.css') }}">
+{% if resource in ['devices', 'inventory'] and rows %}
+<script src="{{ url_for('static', filename='record-images.js') }}" defer></script>
+{% endif %}
 {% endblock %}
 {% block content %}
 <section class="page-head record-page-head">
